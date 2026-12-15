@@ -1,0 +1,4 @@
+{
+ "note": "Pending script requests. Write answers into the channel's Google Doc as one JSON line per id.",
+ "pending": {}
+}
