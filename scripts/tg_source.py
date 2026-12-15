@@ -345,7 +345,9 @@ def run_plan(state, p):
     if any(lkey(l["text"]) in bank for l in p["lines"]): log("P:dupline"); return "bad"
     slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t['season'])}e{int(ep):02d}" if ep is not None else "")
     path = asyncio.run(fetch_file(t, ep, state)); json.dump(state, open(STATE, "w"), indent=1)
-    if not path: log("E:nomedia"); return "fail"
+    if not path:
+        if state.get("tg", {}).get("dms", 0) >= DM_PER_DAY: log("P:cap"); return "wait"   # daily bot cap: not the plan's fault
+        log("E:nomedia"); return "fail"
     info = probe(path); dur = float(info["format"].get("duration") or 0)
     order, auds = english_track(info)
     ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
@@ -405,7 +407,7 @@ def plans_first(state):
         if made >= int(os.environ.get("PLANS_PER_RUN", "3")): break
         try: r = run_plan(state, p)
         except Exception as e: note(plan_err=str(e)[:200]); r = "fail"
-        if r != "wait": DP.mark(p["_id"], r)
+        DP.mark(p["_id"], r)
         made += r == "done"
         for f in glob.glob(os.path.join(WORK, "src*")): os.remove(f)
     return made > 0

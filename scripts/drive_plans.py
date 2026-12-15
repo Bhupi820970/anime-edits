@@ -49,6 +49,7 @@ def pending(validate, limit=20):
     for f in list_files():
         e = st.get(f["id"], {})
         if e.get("st") in ("done", "bad") or e.get("n", 0) >= 3: continue
+        if e.get("st") == "wait" and time.time() - e.get("ts", 0) < 12 * 3600: continue   # cooldown/cap: look again later
         p = fetch(f)
         if p is None: st[f["id"]] = {"st": "bad", "why": "json", "at": time.strftime("%Y-%m-%d")}; log("P:badjson"); continue
         why = validate(p)
@@ -59,6 +60,6 @@ def pending(validate, limit=20):
 
 def mark(pid, status, why=""):
     st = state(); e = st.get(pid, {})
-    e.update(st=status, at=time.strftime("%Y-%m-%d"), n=e.get("n", 0) + (status == "fail"))
+    e.update(st=status, at=time.strftime("%Y-%m-%d"), ts=int(time.time()), n=e.get("n", 0) + (status == "fail"))
     if why: e["why"] = why
     st[pid] = e; save(st)
