@@ -29,6 +29,9 @@ def _is_1080_ok(vi):
     if not vi: return False
     if BAD.search((vi.get("name") or "") + " " + (vi.get("caption") or "")): return False
     w, h = vi.get("w") or 0, vi.get("h") or 0
+    # Telegram's w/h attribute is uploader preview metadata (often 1280x720 on real 1080p files);
+    # a 1080p/2160p tag in the filename wins, and the downloaded file is still ffprobe-checked later.
+    if QRE.search((vi.get("name") or "") + " " + (vi.get("caption") or "")): return True
     if (w or h) and not (h >= 1000 or w >= 1800): return False
     return True
 
