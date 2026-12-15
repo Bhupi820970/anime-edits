@@ -8,6 +8,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(ROOT, "fonts")
 W, H = 1080, 1920
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import qa
+
 def sh(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode: raise RuntimeError(r.stderr[-600:])
@@ -45,7 +48,7 @@ def wrap(text, n=22):
     if cur: out.append(cur)
     return "\\N".join(out)
 
-def build_ass(hook, words, total, path):
+def build_ass(hook, words, total, path, cap_y=None):
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -73,7 +76,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             st = w["s"]; en = ch[j + 1]["s"] if j + 1 < len(ch) else min(w["e"] + 0.25, nxt)
             txt = " ".join(("{\\c&H00F5FF&\\fscx108\\fscy108}" + esc(x["w"].upper()) + "{\\c&HFFFFFF&\\fscx100\\fscy100}") if k == j else esc(x["w"].upper())
                            for k, x in enumerate(ch))
-            ev.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{txt}")
+            pos = f"{{\\an5\\pos({W // 2},{cap_y})}}" if cap_y else ""      # inside the picture, off the faces (BiBi Dec 15)
+            ev.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{pos}{txt}")
     open(path, "w").write(head + "\n".join(ev) + "\n")
 
 NEON = ["&H00FFD000&", "&H003C3CFF&", "&H00B469FF&", "&H0000F0FF&", "&H00FF6AB0&", "&H0050FF7A&"]   # ASS BGR: cyan red pink yellow purple green
@@ -84,11 +88,11 @@ def fg_box(clip, top_bar=False):
     fh = int(round(1080 * h / w / 2) * 2); top = (H - fh) // 2 + (60 if top_bar else -40)
     return top, fh
 
-def build_ass_pov(pov, words, total, path, ed, box=(656, 608)):
+def build_ass_pov(pov, words, total, path, ed, box=(656, 608), clip=None):
     """dialogue_pov (ref: The Fable edit): POV text in a white top bar, captions near the faces, 2-3 words at a time,
     every chunk its own neon glow colour, current word filled with that colour."""
     top, fh = box
-    cap_y = top + fh - 70                    # bottom strip of the picture: inside the video, below the faces
+    cap_y = qa.cap_y(clip, top, fh, "anime") if clip else top + fh - 70   # lower strip of the picture, moved if faces sit there
     bar_h = 190
     head = f"""[Script Info]
 ScriptType: v4.00+
@@ -149,7 +153,7 @@ def main_story(item, clip, song, out):
     else:
         v += ";[vert]format=yuv420p[vout]"
     v += f";[1:a]atrim=0:{total},asetpts=PTS-STARTPTS,afade=t=in:d=0.2,afade=t=out:st={total - 0.6}:d=0.6,loudnorm=I=-14:TP=-1.5[aout]"
-    ss = str(ed.get("song_start") or os.environ.get("SONG_START", "45"))
+    ss = str(ed.get("song_start") or qa.drop(song, total, qa.peak(clip)))   # song drop lands on the strongest scene
     sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
         "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart", out])
@@ -166,7 +170,7 @@ def main_pov(item, clip, song, out):
         off += l["end"] - l["start"]
     pov = (ed.get("pov_text") or "").strip() if "pov_text" in ed else (item.get("hook") or "").strip()
     box = fg_box(clip, top_bar=bool(pov))
-    ass = os.path.abspath(out + ".ass"); build_ass_pov(pov, words, total, ass, ed, box)
+    ass = os.path.abspath(out + ".ass"); build_ass_pov(pov, words, total, ass, ed, box, clip)
     v = frame(ed, top_bar=bool(pov)) + "[vert]"
     if pov: v += f";[vert]drawbox=x=0:y={box[0] - 190}:w=iw:h=190:color=white:t=fill[vert2]"
     else: v += ";[vert]null[vert2]"
@@ -175,7 +179,7 @@ def main_pov(item, clip, song, out):
     v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,volume='if(lt(t,{d - 0.05}),{vol},0.85)':eval=frame,"
           f"afade=t=out:st={total - 0.35}:d=0.35[mus];[0:a]apad=pad_dur={tail},loudnorm=I=-14:TP=-1.5[dl];"
           "[dl][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
-    ss = str(ed.get("song_start") or os.environ.get("SONG_START", "45"))
+    ss = str(ed.get("song_start") or qa.drop(song, total, d))   # drop hits when the song swells after the last line
     sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
         "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart", out])
@@ -202,7 +206,8 @@ def main(man, idx, clip, song, out):
         words += [{"w": w["w"], "s": w["s"] + p0 + off, "e": w["e"] + p0 + off} for w in l["words"] if w["w"]]
     main_d = clip_d + off; total = main_d + tail
     hook = savage_hook(item); print("HOOK:", hook)
-    ass = os.path.abspath(out + ".ass"); build_ass(hook, words, total, ass)
+    top, fh = fg_box(clip)
+    ass = os.path.abspath(out + ".ass"); build_ass(hook, words, total, ass, qa.cap_y(clip, top, fh, "anime"))
     # video graph: [cold open punchline] + [full exchange] + [freeze tail], vertical with blurred fill
     v = ("[0:v]scale=1080:-2,setsar=1[src];"
          "[src]split=2[a][b];"
@@ -221,7 +226,7 @@ def main(man, idx, clip, song, out):
     v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,"
           f"volume='if(lt(t,{main_d - 0.05}),0.11,0.85)':eval=frame,afade=t=out:st={total - 0.35}:d=0.35[mus]"
           f";[dlg]apad=pad_dur={tail},loudnorm=I=-14:TP=-1.5[dl];[dl][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
-    ss = os.environ.get("SONG_START", "45")
+    ss = str(qa.drop(song, total, main_d))   # song drop right after the punchline
     sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
         "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart", out])

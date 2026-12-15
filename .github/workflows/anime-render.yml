@@ -23,7 +23,7 @@ jobs:
       - name: Get clips
         env: { GH_TOKEN: "${{ github.token }}" }
         run: mkdir -p dl && gh release download tg-dialogue -D dl --clobber || echo "no clips yet"
-      - run: pip install -q telethon cryptg
+      - run: pip install -q telethon cryptg "opencv-python-headless<4.13"
       - name: Wait for Telegram lock
         env: { CROSS_TOKEN: "${{ secrets.CROSS_TOKEN }}" }
         run: python -u scripts/tg_lock.py

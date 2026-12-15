@@ -1,7 +1,7 @@
 """Render every new clip from release tg-dialogue (downloaded into dl/) into anime Shorts in out/. Coded logs only."""
 import glob, json, os, random, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import drive_scripts
+import drive_scripts, qa
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, "config", "anime_rendered.json")
 done = json.load(open(LEDGER)) if os.path.exists(LEDGER) else []
@@ -31,6 +31,16 @@ for man in sorted(glob.glob("dl/*.json")):
         if n >= limit or it.get("file") in done or not os.path.exists(clip): continue
         out = f"out/anime-{len(done)+1:04d}.mp4"
         r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_edit.py"), man, str(i), clip, song_for(it, n), out])
+        if r.returncode == 0:                                   # quality gate: never post a bad edit (BiBi Dec 16)
+            bad = qa.check(out, float(os.environ.get("MIN_SEC", "15")))
+            if bad == ["silent"] and songs:                     # song problem only: make it again with another song
+                r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_edit.py"), man, str(i), clip, random.choice(songs), out])
+                bad = qa.check(out) if r.returncode == 0 else ["fail"]
+            if bad:
+                print("L:qa", ",".join(bad), flush=True)
+                for f in (out, out + ".json", out + ".ass"):
+                    if os.path.exists(f): os.remove(f)
+                done.append(it["file"]); continue               # bad source: ledgered so it is never retried
         print({0: "L:ok", 3: "L:rej"}.get(r.returncode, "L:fail"), flush=True)
         if r.returncode in (0, 3): drive_scripts.done(os.path.splitext(it["file"])[0])
         if r.returncode == 0: done.append(it["file"]); n += 1; post_final(out, it)
