@@ -336,6 +336,7 @@ def transcribe_windows(path, ai, wins):
     return out
 
 def run_plan(state, p):
+    os.environ["PLAN_RUN"] = "1"                            # a plan is an explicit ask: no 3-day bot cooldown
     import plan_mode as PM
     t, ep = PM.as_title(p); k = key_of(t, ep)
     d = state["done"].get(k)

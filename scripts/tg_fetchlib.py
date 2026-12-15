@@ -68,6 +68,8 @@ def query_variants(plan, ep):
     cand = []
     if ep is not None:
         s_num = int(plan.get("season") or 1); e_num = int(ep)
+        if NEED_ENG:                                # anime: ask for English-dub / dual-audio files first
+            cand.append(f"{base_ct} {tag} dual"); cand.append(f"{base_ct} {tag} dub")
         cand.append(f"{base_ct} {tag} 1080p")      # bot searches filenames: ask for 1080p directly
         cand.append(f"{base_ct} {tag}")
         cand.append(f"{base_ct} S{s_num}E{e_num:02d}")
@@ -130,11 +132,12 @@ def rank(line, year=None):
     sz = int(float(m.group(1)) * (1024 ** 3 if m.group(2).upper() == "GB" else 1024 ** 2)) if m else 0
     yr_hit = 1 if (year and str(year) in line) else 0
     pref_sz = 1 if (not sz or sz <= MAX_PREF) else 0
-    eng_hit = 1 if re.search(r"\b(eng|english|dual)\b", line, re.I) else 0
+    eng_hit = 1 if ENG_TAG.search(line) else 0
     return (has_q, eng_hit, yr_hit, res, codec, pref_sz, sz), sz
 
 HINDI_ONLY = re.compile(r"\b(hindi|hin|tamil|tam|telugu|tel|malayalam|kannada|punjabi|bengali|bhojpuri|urdu)\b", re.I)
-ENG_TAG = re.compile(r"\b(eng|english|dual)\b", re.I)
+ENG_TAG = re.compile(r"\b(eng|english|dual|dub|dubbed|multi)\b", re.I)
+NEED_ENG = os.environ.get("NEED_ENG_TAG", "1") == "1"   # anime: Japanese-only files are useless (English only rule)
 
 def _is_hindi_only(text):
     t = text or ""
@@ -226,6 +229,7 @@ async def ask_bot(c, bot, q, plan, ep, state, loose):
         if BAD.search(line): rej.append(("bad", qt, BAD.search(line).group(0).lower())); continue
         if _is_hindi_only(line): rej.append(("hin", qt)); continue
         if not matches(plan, line, ep, loose): rej.append(("nomatch", qt)); continue
+        if NEED_ENG and ep is not None and not ENG_TAG.search(line): rej.append(("noeng", qt)); continue
         k, sz = rank(line, plan.get("year"))
         if sz and not (min_sz <= sz <= MAX): rej.append(("size", qt, round(sz / 1024 ** 3, 1))); continue
         if QRE.search(line): cands.append((k, line, action, reply))
@@ -245,7 +249,7 @@ async def from_bot(c, vault, plan, ep, state):
     akey = norm(plan["title"]) + "|" + str(plan.get("year") or "") + "|" + (ep_tag(plan, ep) if ep is not None else "")
     asked = state.setdefault("asked", {}); today = datetime.date.today()
     last = asked.get(akey)
-    if last and (today - datetime.date.fromisoformat(last)).days < 3 and not os.environ.get("ONLY_TITLE"):   # manual runs skip cooldown
+    if last and (today - datetime.date.fromisoformat(last)).days < 3 and not os.environ.get("ONLY_TITLE") and not os.environ.get("PLAN_RUN"):   # manual + plan runs skip cooldown
         log("B:cool"); return None
     for bname in bots:
         res = await _from_one_bot(c, vault, plan, ep, state, bname)
