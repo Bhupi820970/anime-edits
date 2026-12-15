@@ -342,13 +342,14 @@ def run_plan(state, p):
     if d and time.time() - d.get("ts", 0) < REVISIT_DAYS * 86400:
         log("P:wait"); return "wait"                       # same title used < 8 days ago: plan waits, not lost
     bank = set(state["line_bank"])
-    if any(lkey(l["text"]) in bank for l in p["lines"]): log("P:dupline"); return "bad"
+    if any(lkey(l["text"]) in bank for l in (p.get("lines") or [])): log("P:dupline"); return "bad"
     slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t['season'])}e{int(ep):02d}" if ep is not None else "")
     path = asyncio.run(fetch_file(t, ep, state)); json.dump(state, open(STATE, "w"), indent=1)
     if not path:
         if state.get("tg", {}).get("dms", 0) >= DM_PER_DAY: log("P:cap"); return "wait"   # daily bot cap: not the plan's fault
         log("E:nomedia"); return "fail"
     info = probe(path); dur = float(info["format"].get("duration") or 0)
+    if p.get("style") == "music_story": return _cut_story(state, p, t, ep, k, slug, path, dur)
     order, auds = english_track(info)
     ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
     if ai is None: log("E:noenglish"); return "fail"
@@ -375,8 +376,11 @@ def _retry_full(state, p, t, ep, k, slug, path, ai, segs):
 
 def _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids):
     bs = [(bounds(segs, i)[0], bounds(segs, j)[1]) for i, j in ids]
+    pov = p.get("style") == "dialogue_pov"
+    if pov:                                                  # one continuous scene from the first to the last plan line
+        bs = [(bs[0][0], max(b for a, b in bs))]; ids = [(ids[0][0], max(j for i, j in ids))]
     total = sum(b - a for a, b in bs)
-    if not (3 <= total <= 45): log("L:rt"); return "fail"
+    if not ((8 <= total <= 100) if pov else (3 <= total <= 45)): log("L:rt"); return "fail"
     os.makedirs(os.path.join(WORK, "out"), exist_ok=True)
     n = int(time.time()) % 100000; parts = []
     for q, (a, b) in enumerate(bs):
@@ -391,13 +395,70 @@ def _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids):
     hook = str(p.get("hook") or p.get("top") or "").strip()
     item = {"file": os.path.basename(final), "title": t["title"], "type": t["type"], "season": t.get("season"), "episode": ep,
             "hook": hook[:90], "from_plan": bool(hook), "plan_id": p["_id"], "song": p.get("song"), "lines": lines,
+            "style": p.get("style") or "classic", "edit": p.get("edit") or {},
             "seconds": round(total, 2), "audio_track": ai, "status": "ready", "made": time.strftime("%Y-%m-%dT%H:%M:%S")}
     json.dump([item], open(os.path.join(WORK, "out", f"tg-{slug}-p{n}.json"), "w"), indent=1)
     prev = state["done"].get(k) or {}
     state["done"][k] = {"made": prev.get("made", 0) + 1, "visits": prev.get("visits", 0) + 1, "ts": time.time(),
                         "at": time.strftime("%Y-%m-%d"), "ranges": prev.get("ranges", []) + [list(r) for r in bs]}
-    state["line_bank"] = sorted(set(state["line_bank"]) | {lkey(l["text"]) for l in p["lines"]})[-5000:]
+    state["line_bank"] = sorted(set(state["line_bank"]) | {lkey(l["text"]) for l in (p.get("lines") or [])})[-5000:]
     json.dump(state, open(STATE, "w"), indent=1); log("X:plan"); return "done"
+
+def _motion(path, a, b):
+    """Per-frame (time, brightness, change) at 6 fps for [a, b]."""
+    def run(vf):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{a:.2f}", "-i", path, "-t", f"{b - a:.2f}", "-an", "-vf", vf, "-f", "null", "-"],
+                           capture_output=True, text=True)
+        return [float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", r.stdout + r.stderr)]
+    base = "fps=6,scale=160:-2,format=yuv420p"
+    br = run(base + ",signalstats,metadata=print:file=-")
+    df = run(base + ",tblend=all_mode=difference,signalstats,metadata=print:file=-")
+    n = min(len(br), len(df) + 1)
+    return [(a + i / 6, br[i], df[i - 1] if i else 0.0) for i in range(n)]
+
+def _cut_story(state, p, t, ep, k, slug, path, dur):
+    """music_story (ref: Firefly Wedding edit): no dialogue, hard cuts on the beat, story order = plan moments order.
+    Around each moment pick the most alive, not-dark shots (no shot reused), each cut_sec long."""
+    import plan_mode as PM
+    ed = p.get("edit") or {}
+    cs = float(ed.get("cut_sec") or 1.3); target = float(ed.get("duration") or 45)
+    ms = [PM._ts(m["approx_time"]) for m in p["moments"]]; ms = [m for m in ms if m is not None and m < dur]
+    if len(ms) < 2: log("E:moments"); return "fail"
+    per = max(1, round(target / cs / len(ms))); picks = []
+    for c in ms:
+        fr = _motion(path, max(0, c - 20), min(dur, c + 20))
+        cand = []
+        for q in range(0, max(0, len(fr) - int(cs * 6)), 3):
+            win = fr[q:q + int(cs * 6)]
+            if not win or min(x[1] for x in win) < 22: continue          # skip dark / black frames
+            cuts = sum(1 for x in win[1:] if x[2] > 28)                     # a scene change inside the shot looks messy
+            if cuts: continue
+            cand.append((sum(x[2] for x in win) / len(win), win[0][0]))
+        cand.sort(reverse=True); chosen = []
+        for sc, st in cand:
+            if all(abs(st - o) >= cs * 1.5 for o in chosen + [x for x, _ in picks]): chosen.append(st)
+            if len(chosen) >= per: break
+        picks += [(st, cs) for st in sorted(chosen)]
+    if len(picks) < 6: log("E:fewshots"); return "fail"
+    os.makedirs(os.path.join(WORK, "out"), exist_ok=True)
+    n = int(time.time()) % 100000; parts = []
+    for q, (a, ln) in enumerate(picks):
+        pp = os.path.join(WORK, "out", f"{slug}-s{n}-{q}.mp4")
+        sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-i", path, "-t", f"{ln:.3f}", "-map", "0:v:0", "-an",
+            "-vf", "scale=-2:1080:flags=lanczos,fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", pp])
+        parts.append(pp)
+    final = os.path.join(WORK, "out", f"tg-{slug}-s{n}.mp4"); concat(parts, final)
+    for pp in parts: os.remove(pp)
+    total = sum(ln for _, ln in picks); hook = str(p.get("hook") or "").strip()
+    item = {"file": os.path.basename(final), "title": t["title"], "type": t["type"], "season": t.get("season"), "episode": ep,
+            "hook": hook[:90], "from_plan": bool(hook), "plan_id": p["_id"], "song": p.get("song"), "lines": [],
+            "style": "music_story", "edit": ed, "shots": len(picks), "seconds": round(total, 2), "status": "ready",
+            "made": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    json.dump([item], open(os.path.join(WORK, "out", f"tg-{slug}-s{n}.json"), "w"), indent=1)
+    prev = state["done"].get(k) or {}
+    state["done"][k] = {"made": prev.get("made", 0) + 1, "visits": prev.get("visits", 0) + 1, "ts": time.time(),
+                        "at": time.strftime("%Y-%m-%d"), "ranges": prev.get("ranges", []) + [[a, a + ln] for a, ln in picks]}
+    json.dump(state, open(STATE, "w"), indent=1); log(f"X:story{len(picks)}"); return "done"
 
 def plans_first(state):
     """Returns True if at least one Drive plan was made into a clip this run (then no automatic pick)."""

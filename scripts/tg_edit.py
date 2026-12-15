@@ -76,8 +76,114 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ev.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{txt}")
     open(path, "w").write(head + "\n".join(ev) + "\n")
 
+NEON = ["&H00FFD000&", "&H003C3CFF&", "&H00B469FF&", "&H0000F0FF&", "&H00FF6AB0&", "&H0050FF7A&"]   # ASS BGR: cyan red pink yellow purple green
+
+def fg_box(clip, top_bar=False):
+    """Where the full landscape picture sits on the 1080x1920 frame: (top, height). Captions live inside it (BiBi Dec 15)."""
+    w, h = [int(x) for x in sh(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", clip]).strip().split(",")[:2]]
+    fh = int(round(1080 * h / w / 2) * 2); top = (H - fh) // 2 + (60 if top_bar else -40)
+    return top, fh
+
+def build_ass_pov(pov, words, total, path, ed, box=(656, 608)):
+    """dialogue_pov (ref: The Fable edit): POV text in a white top bar, captions near the faces, 2-3 words at a time,
+    every chunk its own neon glow colour, current word filled with that colour."""
+    top, fh = box
+    cap_y = top + fh - 70                    # bottom strip of the picture: inside the video, below the faces
+    bar_h = 190
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Pov,Anton,66,&H00000000,&H00000000,&H00FFFFFF,&H00FFFFFF,0,0,0,0,100,100,1,0,1,0,0,5,50,50,0,1
+Style: Glow,Anton,62,&H00FFFFFF,&H00FFFFFF,&H00FFFFFF,&H00000000,0,0,0,0,100,100,2,0,1,6,0,5,70,70,0,1
+Style: Cap,Anton,62,&H00FFFFFF,&H00FFFFFF,&H00101010,&H00000000,0,0,0,0,100,100,2,0,1,2,0,5,70,70,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    ev = []
+    if pov: ev.append(f"Dialogue: 3,{ass_time(0)},{ass_time(total)},Pov,,0,0,0,,{{\\pos({W // 2},{top - bar_h // 2})}}{wrap(esc(pov.upper()), 30)}")
+    chunks, cur = [], []
+    for w in words:
+        if cur and (len(cur) == 3 or w["s"] - cur[-1]["e"] > 0.45 or re.search(r"[.!?,]$", cur[-1]["w"])):
+            chunks.append(cur); cur = []
+        cur.append(w)
+    if cur: chunks.append(cur)
+    pos = f"\\pos({W // 2},{cap_y})"
+    for ci, ch in enumerate(chunks):
+        col = NEON[ci % len(NEON)]
+        nxt = chunks[ci + 1][0]["s"] if ci + 1 < len(chunks) else total
+        for j, w in enumerate(ch):
+            st = w["s"]; en = ch[j + 1]["s"] if j + 1 < len(ch) else min(w["e"] + 0.3, nxt)
+            txt = " ".join(("{\\c" + col + "}" + esc(x["w"].upper()) + "{\\c&HFFFFFF&}") if k == j else esc(x["w"].upper())
+                           for k, x in enumerate(ch))
+            plain = " ".join(esc(x["w"].upper()) for x in ch)
+            ev.append(f"Dialogue: 1,{ass_time(st)},{ass_time(en)},Glow,,0,0,0,,{{{pos}\\3c{col}\\blur9\\alpha&H40&}}{plain}")
+            ev.append(f"Dialogue: 2,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{{{pos}}}{txt}")
+    open(path, "w").write(head + "\n".join(ev) + "\n")
+
+def grade(ed):
+    g = (ed.get("grade") or "").lower()
+    if g == "night_blue": return ",colorbalance=bs=0.12:bm=0.06:rs=-0.05,eq=saturation=1.15:contrast=1.06"
+    if g == "warm": return ",colorbalance=rs=0.06:rm=0.04:bs=-0.04,eq=saturation=1.08"
+    return ",eq=saturation=1.06:contrast=1.03"
+
+def frame(ed, top_bar=False):
+    y = "(H-h)/2+60" if top_bar else "(H-h)/2-40"
+    return ("[0:v]scale=1080:-2,setsar=1[src];[src]split=2[a][b];"
+            f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=28:2,eq=brightness=-0.12[bg];"
+            f"[b]scale=1080:-2{grade(ed)}[fg];[bg][fg]overlay=(W-w)/2:{y}")
+
+def main_story(item, clip, song, out):
+    """music_story: shots already cut on the beat by tg_source; song at full volume, original audio muted, no captions."""
+    ed = item.get("edit") or {}; d = dur(clip); total = d
+    v = frame(ed) + "[vert]"
+    hook = (item.get("hook") or "").strip()
+    if hook and ed.get("show_hook", True):
+        ass = os.path.abspath(out + ".ass"); build_ass(hook, [], total, ass)
+        v += f";[vert]subtitles='{ass}':fontsdir='{FONT_DIR}',format=yuv420p[vout]"
+    else:
+        v += ";[vert]format=yuv420p[vout]"
+    v += f";[1:a]atrim=0:{total},asetpts=PTS-STARTPTS,afade=t=in:d=0.2,afade=t=out:st={total - 0.6}:d=0.6,loudnorm=I=-14:TP=-1.5[aout]"
+    ss = str(ed.get("song_start") or os.environ.get("SONG_START", "45"))
+    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
+        "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", out])
+    json.dump({"style": "music_story", "hook": hook, "seconds": round(total, 2), "title": item["title"], "shots": item.get("shots")},
+              open(out + ".json", "w"), indent=1)
+    print("OK", out)
+
+def main_pov(item, clip, song, out):
+    """dialogue_pov: whole scene with its real dialogue, POV top bar, neon word captions, song soft underneath."""
+    ed = item.get("edit") or {}; d = dur(clip); tail = 0.8; total = d + tail
+    words = [w for l in item["lines"] for w in l["words"] if w["w"]]
+    pov = (ed.get("pov_text") or item.get("hook") or "").strip()
+    box = fg_box(clip, top_bar=bool(pov))
+    ass = os.path.abspath(out + ".ass"); build_ass_pov(pov, words, total, ass, ed, box)
+    v = frame(ed, top_bar=bool(pov)) + "[vert]"
+    if pov: v += f";[vert]drawbox=x=0:y={box[0] - 190}:w=iw:h=190:color=white:t=fill[vert2]"
+    else: v += ";[vert]null[vert2]"
+    v += f";[vert2]tpad=stop_mode=clone:stop_duration={tail},subtitles='{ass}':fontsdir='{FONT_DIR}',format=yuv420p[vout]"
+    vol = float(ed.get("song_volume") or 0.13)
+    v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,volume='if(lt(t,{d - 0.05}),{vol},0.85)':eval=frame,"
+          f"afade=t=out:st={total - 0.35}:d=0.35[mus];[0:a]apad=pad_dur={tail},loudnorm=I=-14:TP=-1.5[dl];"
+          "[dl][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+    ss = str(ed.get("song_start") or os.environ.get("SONG_START", "45"))
+    sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
+        "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", out])
+    json.dump({"style": "dialogue_pov", "pov": pov, "seconds": round(total, 2), "title": item["title"], "lines": [l["t"] for l in item["lines"]]},
+              open(out + ".json", "w"), indent=1)
+    print("OK", out)
+
 def main(man, idx, clip, song, out):
     item = json.load(open(man))[int(idx)]
+    if item.get("style") == "music_story": return main_story(item, clip, song, out)
+    if item.get("style") == "dialogue_pov": return main_pov(item, clip, song, out)
     lines = item["lines"]; clip_d = dur(clip)
     # line positions inside the clip (clip = lines concatenated)
     pos, t = [], 0.0

@@ -15,6 +15,11 @@ def _w(t): return re.findall(r"[a-z0-9']+", t.lower())
 
 def validate(p):
     if not str(p.get("title", "")).strip(): return "title"
+    if p.get("style") == "music_story":                    # no dialogue: shots picked around these moments, cut on the beat
+        ms = p.get("moments")
+        if not isinstance(ms, list) or not (2 <= len(ms) <= 14) or any(_ts((m or {}).get("approx_time")) is None for m in ms): return "moments"
+        if p.get("type") == "series" and p.get("episode") in (None, ""): return "ep"
+        return ""
     ls = p.get("lines")
     if not isinstance(ls, list) or not (1 <= len(ls) <= 4): return "lines"
     if any(len(_w(str((l or {}).get("text", "")))) < 2 for l in ls): return "text"
