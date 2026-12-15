@@ -1,0 +1,64 @@
+name: tg-source
+on:
+  workflow_dispatch:
+    inputs:
+      title: { description: "only this title (optional)", required: false, default: "" }
+      runs: { description: "titles to process in parallel", required: false, default: "1" }
+permissions:
+  contents: write
+concurrency: { group: anime-telegram, cancel-in-progress: false }
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q telethon cryptg faster-whisper
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h / | tail -1
+      - name: Wait for Telegram lock
+        env: { CROSS_TOKEN: "${{ secrets.CROSS_TOKEN }}" }
+        run: python -u scripts/tg_lock.py
+      - name: Fetch + find dialogue
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          PRIMARY_FILTER_BOT: ${{ secrets.PRIMARY_FILTER_BOT }}
+          FILTER_BOT: ${{ secrets.FILTER_BOT }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 }}
+          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 }}
+          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+          ONLY_TITLE: ${{ inputs.title }}
+        run: |
+          echo "::add-mask::$PRIMARY_FILTER_BOT"; echo "::add-mask::$FILTER_BOT"
+          python -u scripts/tg_source.py
+      - name: Upload clips to release tg-dialogue
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          ls tgwork/out/*.mp4 >/dev/null 2>&1 || { echo "no clips"; exit 0; }
+          gh release view tg-dialogue >/dev/null 2>&1 || gh release create tg-dialogue --title tg-dialogue --notes "clips" --prerelease
+          gh release upload tg-dialogue tgwork/out/*.mp4 tgwork/out/*.json --clobber
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name anime-bot; git config user.email bot@users.noreply.github.com
+          git add config/tg_source_state.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -qm "tg-source: state"
+          for i in 1 2 3 4; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tg-notes, path: tgwork/notes.json, if-no-files-found: ignore, retention-days: 5 }
