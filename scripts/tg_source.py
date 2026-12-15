@@ -377,7 +377,7 @@ def _retry_full(state, p, t, ep, k, slug, path, ai, segs):
 def _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids):
     bs = [(bounds(segs, i)[0], bounds(segs, j)[1]) for i, j in ids]
     pov = p.get("style") == "dialogue_pov"
-    if pov:                                                  # one continuous scene from the first to the last plan line
+    if pov and (p.get("edit") or {}).get("continuous", True):                                                  # one continuous scene from the first to the last plan line
         bs = [(bs[0][0], max(b for a, b in bs))]; ids = [(ids[0][0], max(j for i, j in ids))]
     total = sum(b - a for a, b in bs)
     if not ((8 <= total <= 100) if pov else (3 <= total <= 45)): log("L:rt"); return "fail"

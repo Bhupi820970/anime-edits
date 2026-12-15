@@ -160,8 +160,11 @@ def main_story(item, clip, song, out):
 def main_pov(item, clip, song, out):
     """dialogue_pov: whole scene with its real dialogue, POV top bar, neon word captions, song soft underneath."""
     ed = item.get("edit") or {}; d = dur(clip); tail = 0.8; total = d + tail
-    words = [w for l in item["lines"] for w in l["words"] if w["w"]]
-    pov = (ed.get("pov_text") or item.get("hook") or "").strip()
+    words, off = [], 0.0                     # clip = the plan lines back to back; word times are per line
+    for l in item["lines"]:
+        words += [{"w": w["w"], "s": w["s"] + off, "e": w["e"] + off} for w in l["words"] if w["w"]]
+        off += l["end"] - l["start"]
+    pov = (ed.get("pov_text") or "").strip() if "pov_text" in ed else (item.get("hook") or "").strip()
     box = fg_box(clip, top_bar=bool(pov))
     ass = os.path.abspath(out + ".ass"); build_ass_pov(pov, words, total, ass, ed, box)
     v = frame(ed, top_bar=bool(pov)) + "[vert]"

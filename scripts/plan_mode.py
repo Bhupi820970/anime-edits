@@ -21,7 +21,8 @@ def validate(p):
         if p.get("type") == "series" and p.get("episode") in (None, ""): return "ep"
         return ""
     ls = p.get("lines")
-    if not isinstance(ls, list) or not (1 <= len(ls) <= 4): return "lines"
+    mx = 20 if p.get("style") == "dialogue_pov" else 4         # pov edits carry a whole talk (ref: Hell's Paradise edit)
+    if not isinstance(ls, list) or not (1 <= len(ls) <= mx): return "lines"
     if any(len(_w(str((l or {}).get("text", "")))) < 2 for l in ls): return "text"
     if p.get("type") == "series" and p.get("episode") in (None, ""): return "ep"
     return ""
