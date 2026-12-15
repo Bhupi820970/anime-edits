@@ -3,7 +3,7 @@ Same account session in two places at once can kill the session, so every TG job
 Public repo: coded logs only."""
 import json, os, sys, time, urllib.request
 REPOS = ["skywalker-shorts", "anime-edits", "love-edits", "family-cam"]
-TG_WF = {"tg-source", "tpl-demo", "tg-setup", "fetch", "family-fetch", "source"}
+TG_WF = {"tg-source", "tpl-demo", "tg-setup", "fetch", "family-fetch", "source", "family"}
 OWNER = "Bhupi820970"
 def api(path):
     req = urllib.request.Request(f"https://api.github.com{path}", headers={
