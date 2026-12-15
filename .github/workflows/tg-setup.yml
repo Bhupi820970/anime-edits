@@ -1,0 +1,22 @@
+name: tg-setup
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -q telethon cryptg
+      - name: Wait for Telegram lock
+        env: { CROSS_TOKEN: "${{ secrets.CROSS_TOKEN }}" }
+        run: python -u scripts/tg_lock.py
+      - name: Create private channels
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          GH_TOKEN: ${{ secrets.CROSS_TOKEN }}
+        run: python -u scripts/tg_setup.py
