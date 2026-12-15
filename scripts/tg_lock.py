@@ -3,7 +3,7 @@ Same account session in two places at once can kill the session, so every TG job
 Public repo: coded logs only."""
 import json, os, sys, time, urllib.request
 REPOS = [os.environ.get("GITHUB_REPOSITORY", "x/x").split("/")[1]]  # each repo has its OWN Telegram session since Dec 15: only wait for this repo's own TG jobs
-TG_WF = {"tg-source", "tpl-demo", "tg-setup", "fetch", "family-fetch", "source", "family"}
+TG_WF = {"tg-source", "tpl-demo", "tg-setup", "fetch", "family-fetch", "source", "family", "tg-songs-setup", "tg-songs-add", "anime-render", "love-render", "family-render"}
 OWNER = "Bhupi820970"
 def api(path):
     req = urllib.request.Request(f"https://api.github.com{path}", headers={

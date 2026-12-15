@@ -1,6 +1,7 @@
 """Songs live in Telegram (BiBi Dec 15): "<PREFIX> Songs" forum group, one topic per genre, plus shared "Common Songs".
   add:  python tg_songs.py add <dir>      posts every <Genre>__<Title>.mp3 into its genre topic (skips ones already there);
                                           COMMON=1 also posts into Common Songs
+  final: python tg_songs.py final <video.mp4> [caption]   posts a finished edit into "<PREFIX> Final 4K"
   pick: python tg_songs.py pick <out.mp3> [genre] [title words]
         exact title match first, else a random song of that genre from this repo's group, then Common Songs.
         Exit 2 when nothing found (caller then uses the local music/ folder). Coded logs only."""
@@ -66,6 +67,10 @@ async def main():
     await c.connect()
     try:
         if sys.argv[1] == "add": await add(c, sys.argv[2]); return 0
+        if sys.argv[1] == "final":                          # finished edit -> "<PREFIX> Final 4K" channel
+            g = await group(c, f"{P} Final 4K")
+            if not g: print("SG:nofinal"); return 2
+            await c.send_file(g, sys.argv[2], caption=(sys.argv[3] if len(sys.argv) > 3 else ""), supports_streaming=True); print("SG:final"); return 0
         return await pick(c, sys.argv[2], *(sys.argv[3:5]))
     finally: await c.disconnect()
 

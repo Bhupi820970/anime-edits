@@ -7,6 +7,19 @@ LEDGER = os.path.join(ROOT, "config", "anime_rendered.json")
 done = json.load(open(LEDGER)) if os.path.exists(LEDGER) else []
 songs = sorted(glob.glob(os.path.join(ROOT, "music", "*.mp3")))
 os.makedirs("out", exist_ok=True)
+TG = bool(os.environ.get("TG_SESSION"))
+def song_for(it, k):
+    """Plan song first ({"genre","title"} or a title string), from this repo's Telegram Songs group, then Common Songs, then music/."""
+    sg = it.get("song") or {}; ed = it.get("edit") or {}
+    if isinstance(sg, str): sg = {"title": sg}
+    genre = sg.get("genre") or ed.get("genre") or ("Phonk" if it.get("style") == "dialogue_pov" else "Slowed" if it.get("style") == "music_story" else "")
+    if TG:
+        f = f"song_{k}.mp3"
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_songs.py"), "pick", f, genre, sg.get("title", "")])
+        if r.returncode == 0 and os.path.exists(f): return f
+    return random.choice(songs)
+def post_final(path, it):
+    if TG: subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_songs.py"), "final", path, it.get("title", "")])
 limit = int(os.environ.get("COUNT", "3")); n = 0
 for man in sorted(glob.glob("dl/*.json")):            # publish pending ids so Gemini/Grok app can write top lines in Drive
     for it in json.load(open(man)):
@@ -17,10 +30,10 @@ for man in sorted(glob.glob("dl/*.json")):
         clip = os.path.join("dl", it.get("file", ""))
         if n >= limit or it.get("file") in done or not os.path.exists(clip): continue
         out = f"out/anime-{len(done)+1:04d}.mp4"
-        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_edit.py"), man, str(i), clip, random.choice(songs), out])
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "tg_edit.py"), man, str(i), clip, song_for(it, n), out])
         print({0: "L:ok", 3: "L:rej"}.get(r.returncode, "L:fail"), flush=True)
         if r.returncode in (0, 3): drive_scripts.done(os.path.splitext(it["file"])[0])
-        if r.returncode == 0: done.append(it["file"]); n += 1
+        if r.returncode == 0: done.append(it["file"]); n += 1; post_final(out, it)
         elif r.returncode == 3: done.append(it["file"])   # not romantic: never retry
 json.dump(done, open(LEDGER, "w"), indent=1)
 print("L:made", n)
