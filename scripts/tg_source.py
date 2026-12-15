@@ -22,7 +22,7 @@ VAULT_NAME = _CH["vault"]   # this channel's OWN private vault (never shared)
 DATA_NAME = _CH["data"]     # this channel's OWN used-scenes ledger
 DM_PER_DAY = int(os.environ.get("DM_PER_DAY", "100"))   # filter-bot requests per day (anti-ban cap)
 MAX_VISITS = int(os.environ.get("MAX_VISITS", "6"))      # how many separate edit batches one title may give
-REVISIT_DAYS = int(os.environ.get("REVISIT_DAYS", "7"))  # wait before taking new scenes from the same title
+REVISIT_DAYS = int(os.environ.get("REVISIT_DAYS", "8"))  # wait before taking new scenes from the same title
 F.DM_MAX = DM_PER_DAY
 WORK = os.path.join(ROOT, "tgwork"); os.makedirs(WORK, exist_ok=True)
 MAX_EXCHANGES = int(os.environ.get("MAX_EXCHANGES", "6"))
