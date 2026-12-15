@@ -1,3 +1,19 @@
 {
- "rev": 1
+ "rev": 2,
+ "done": {},
+ "fail": {
+  "solo leveling|s1e1": 1
+ },
+ "line_bank": [],
+ "tg": {
+  "day": "2026-12-15",
+  "dms": 1,
+  "joins": 0,
+  "vault_index": {},
+  "vault_eng_ids": [],
+  "vault_ver": 2,
+  "asked": {
+   "solo leveling||S01E01": "2026-12-15"
+  }
+ }
 }
