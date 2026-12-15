@@ -335,6 +335,47 @@ def transcribe_windows(path, ai, wins):
     for j, sg in enumerate(out): sg["i"] = j
     return out
 
+# ---------------- fast line finder: subtitles inside the file (like tg-edit-factory) ----------------
+def _parse_srt(fp):
+    txt = open(fp, encoding="utf-8", errors="ignore").read().replace("\r", "")
+    out = []
+    for m in re.finditer(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)[^\n]*\n(.*?)(?:\n\n|\Z)", txt, re.S):
+        g = m.groups()
+        a = int(g[0]) * 3600 + int(g[1]) * 60 + int(g[2]) + int(g[3]) / 1000
+        b = int(g[4]) * 3600 + int(g[5]) * 60 + int(g[6]) + int(g[7]) / 1000
+        t = re.sub(r"<[^>]+>|\{[^}]*\}", "", g[8]).replace("\n", " ").strip()
+        if t: out.append({"s": a, "e": b, "t": t})
+    return out
+
+def sub_windows(path, info, p, pad=25):
+    """Find WHERE each plan line is from the file's own English subtitle track (instant, no API).
+    Returns small windows around the lines; exact caption timing still comes from the real audio
+    of those windows (transcribe_windows), so captions stay in sync with the speech."""
+    tc = ("subrip", "ass", "ssa", "mov_text", "webvtt", "text")
+    subs = [x for x in info["streams"] if x.get("codec_type") == "subtitle" and x.get("codec_name") in tc]
+    if not subs or not p.get("lines"): log("S:nosub"); return None
+    def tg(x): return json.dumps(x.get("tags") or {}).lower()
+    subs.sort(key=lambda x: (0 if re.search(r"\b(eng|en|english)\b", tg(x)) else 1, 1 if "forced" in tg(x) else 0))
+    import plan_mode as PM
+    for st in subs[:3]:
+        fp = os.path.join(WORK, "subs.srt")
+        try: sh(["ffmpeg", "-y", "-v", "error", "-i", path, "-map", f"0:{st['index']}", "-f", "srt", fp])
+        except Exception: continue
+        cues = _parse_srt(fp)
+        if len(cues) < 20: continue
+        wins, after = [], -1
+        for l in p["lines"]:
+            i, j, sc = PM.find(cues, l["text"], after)
+            if i is None or sc < 0.6: wins = None; break
+            wins.append([max(0.0, cues[i]["s"] - pad), cues[j]["e"] + pad]); after = cues[j]["e"] - 1
+        if not wins: continue
+        wins.sort(); merged = [wins[0]]
+        for a, b in wins[1:]:
+            if a <= merged[-1][1]: merged[-1][1] = max(merged[-1][1], b)
+            else: merged.append([a, b])
+        log(f"S:sub{len(merged)}"); return merged
+    log("S:nosubmatch"); return None
+
 def run_plan(state, p):
     os.environ["PLAN_RUN"] = "1"                            # a plan is an explicit ask: no 3-day bot cooldown
     import plan_mode as PM
@@ -354,7 +395,7 @@ def run_plan(state, p):
     order, auds = english_track(info)
     ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
     if ai is None: log("E:noenglish"); return "fail"
-    wins = PM.windows(p, dur)
+    wins = sub_windows(path, info, p) or PM.windows(p, dur)   # subtitle first (fast), plan time hint second
     segs = transcribe_windows(path, ai, wins if wins else [[0, dur]]); log(f"T:{len(segs)}")
     ids, after = [], -1
     for l in p["lines"]:
