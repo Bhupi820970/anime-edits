@@ -1,6 +1,6 @@
 name: plan-check
 on:
-  schedule: [{ cron: "17 */2 * * *" }]
+  schedule: [{ cron: "17 * * * *" }]
   workflow_dispatch:
 permissions: { contents: read, actions: write }
 jobs:
