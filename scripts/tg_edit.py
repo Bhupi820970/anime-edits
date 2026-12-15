@@ -98,7 +98,7 @@ def main(man, idx, clip, song, out):
     v = ("[0:v]scale=1080:-2,setsar=1[src];"
          "[src]split=2[a][b];"
          f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=28:2,eq=brightness=-0.12[bg];"
-         "[b]scale=1404:-2,crop=1080:ih[fg];"
+         "[b]scale=1080:-2[fg];"   # whole landscape picture, nothing cut (BiBi Dec 15)
          "[bg][fg]overlay=(W-w)/2:(H-h)/2-40[vert]")
     parts = []
     if cold:

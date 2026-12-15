@@ -1,0 +1,49 @@
+name: anime-render
+on:
+  workflow_dispatch:
+    inputs:
+      count: { description: "videos to make", required: false, default: "3" }
+  workflow_run:
+    workflows: [tg-source]
+    types: [completed]
+concurrency: { group: anime-render, cancel-in-progress: false }
+permissions:
+  contents: write
+jobs:
+  render:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Install
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: Get clips
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: mkdir -p dl && gh release download tg-dialogue -D dl --clobber || echo "no clips yet"
+      - name: Render
+        env:
+          COUNT: ${{ inputs.count || '3' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 }}
+          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 }}
+          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
+        run: python -u scripts/anime_batch.py
+      - name: Upload to release anime-out
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          ls out/*.mp4 >/dev/null 2>&1 || { echo "nothing"; exit 0; }
+          gh release view anime-out >/dev/null 2>&1 || gh release create anime-out --title anime-out --notes "anime shorts" --prerelease
+          gh release upload anime-out out/* --clobber
+      - name: Save ledger
+        run: |
+          git config user.name anime-bot; git config user.email bot@users.noreply.github.com
+          git add config/anime_rendered.json; git add config/script_requests.json 2>/dev/null || true; git diff --cached --quiet && exit 0
+          git commit -qm "anime: ledger"; for i in 1 2 3; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
