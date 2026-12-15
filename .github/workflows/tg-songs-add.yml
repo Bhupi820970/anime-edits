@@ -1,0 +1,30 @@
+name: tg-songs-add
+on:
+  workflow_dispatch:
+    inputs:
+      common: { description: "also post into Common Songs (1/0)", required: false, default: "0" }
+permissions: { contents: read }
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -q telethon cryptg
+      - name: Get songs
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: mkdir -p songs_in && gh release download songs-in -D songs_in -p "*.mp3" -R ${{ github.repository }}
+      - name: Wait for Telegram lock
+        env: { CROSS_TOKEN: "${{ secrets.CROSS_TOKEN }}" }
+        run: python -u scripts/tg_lock.py
+      - name: Post songs into genre topics
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          PREFIX: Anime
+          COMMON: ${{ inputs.common }}
+        run: python -u scripts/tg_songs.py add songs_in
