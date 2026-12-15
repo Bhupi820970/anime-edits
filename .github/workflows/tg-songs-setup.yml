@@ -1,0 +1,26 @@
+name: tg-songs-setup
+on:
+  workflow_dispatch:
+    inputs:
+      admin_user: { description: "second admin username", required: false, default: "" }
+permissions: { contents: read }
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -q telethon cryptg
+      - name: Wait for Telegram lock
+        env: { CROSS_TOKEN: "${{ secrets.CROSS_TOKEN }}" }
+        run: python -u scripts/tg_lock.py
+      - name: Create Songs group + Final 4K channel
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+          PREFIX: Anime
+          ADMIN_USER: ${{ inputs.admin_user }}
+        run: python -u scripts/tg_songs_setup.py
