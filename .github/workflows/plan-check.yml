@@ -1,0 +1,18 @@
+name: plan-check
+on:
+  schedule: [{ cron: "17 */2 * * *" }]
+  workflow_dispatch:
+permissions: { contents: read, actions: write }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: New Drive plans? -> start source run (no Telegram here)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=$(python3 -c "import sys;sys.path.insert(0,'scripts');import drive_plans as D,plan_mode as P;print(len(D.pending(P.validate)))" | tail -1)
+          echo "P:$n"
+          busy=$(gh run list -w tg-source.yml -s in_progress -L 1 --json databaseId -q length; gh run list -w tg-source.yml -s queued -L 1 --json databaseId -q length)
+          if [ "$n" -gt 0 ] && [ "$(echo $busy | tr -d ' 0')" = "" ]; then gh workflow run tg-source.yml; echo "P:go"; fi

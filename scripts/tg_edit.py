@@ -22,6 +22,7 @@ def gemini(prompt):
     except Exception: return {}
 
 def savage_hook(item):
+    if item.get("from_plan") and len(str(item.get("hook","")).split()) >= 3: return item["hook"].strip()   # written by Gemini/Grok app plan
     talk = " / ".join(l["t"] for l in item["lines"])
     r = gemini(f"""Write the on-screen hook for a viral YouTube Short of this scene from "{item['title']}".
 Dialogue: {talk}

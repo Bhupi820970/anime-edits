@@ -319,12 +319,104 @@ def concat(parts, out):
 
 def lkey(t): return hashlib.sha1(norm(t).encode()).hexdigest()[:12]
 
+# ---------------- plan mode (Gemini/Grok app plan file in Drive) ----------------
+def transcribe_windows(path, ai, wins):
+    out = []
+    for a, b in wins:
+        off = a
+        while off < b:
+            d = min(CHUNK, b - off); fl = os.path.join(WORK, "w.flac"); to_flac(path, ai, fl, start=off, dur=d)
+            r = groq_transcribe(fl, lang="en") if _groq_keys() else None
+            if r is not None: out += _groq_to_segs(r, off)
+            else:
+                wv = os.path.join(WORK, "w.wav"); extract_wav(path, ai, wv, start=off, dur=d); out += _local_segs(wv, off); os.remove(wv)
+            os.remove(fl); off += d
+    out.sort(key=lambda x: x["s"])
+    for j, sg in enumerate(out): sg["i"] = j
+    return out
+
+def run_plan(state, p):
+    import plan_mode as PM
+    t, ep = PM.as_title(p); k = key_of(t, ep)
+    d = state["done"].get(k)
+    if d and time.time() - d.get("ts", 0) < REVISIT_DAYS * 86400:
+        log("P:wait"); return "wait"                       # same title used < 8 days ago: plan waits, not lost
+    bank = set(state["line_bank"])
+    if any(lkey(l["text"]) in bank for l in p["lines"]): log("P:dupline"); return "bad"
+    slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t['season'])}e{int(ep):02d}" if ep is not None else "")
+    path = asyncio.run(fetch_file(t, ep, state)); json.dump(state, open(STATE, "w"), indent=1)
+    if not path: log("E:nomedia"); return "fail"
+    info = probe(path); dur = float(info["format"].get("duration") or 0)
+    order, auds = english_track(info)
+    ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
+    if ai is None: log("E:noenglish"); return "fail"
+    wins = PM.windows(p, dur)
+    segs = transcribe_windows(path, ai, wins if wins else [[0, dur]]); log(f"T:{len(segs)}")
+    ids, after = [], -1
+    for l in p["lines"]:
+        i, j, sc = PM.find(segs, l["text"], after)
+        if i is None or sc < 0.6:
+            if wins:                                        # time hint wrong -> search whole file once
+                segs = transcribe_windows(path, ai, [[0, dur]]); wins = None; return _retry_full(state, p, t, ep, k, slug, path, ai, segs)
+            log(f"P:nofind{int(sc*100)}"); return "fail"
+        ids.append((i, j)); after = segs[j]["e"]
+    return _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids)
+
+def _retry_full(state, p, t, ep, k, slug, path, ai, segs):
+    import plan_mode as PM
+    ids, after = [], -1
+    for l in p["lines"]:
+        i, j, sc = PM.find(segs, l["text"], after)
+        if i is None or sc < 0.6: log(f"P:nofind{int(sc*100)}"); return "fail"
+        ids.append((i, j)); after = segs[j]["e"]
+    return _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids)
+
+def _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids):
+    bs = [(bounds(segs, i)[0], bounds(segs, j)[1]) for i, j in ids]
+    total = sum(b - a for a, b in bs)
+    if not (3 <= total <= 45): log("L:rt"); return "fail"
+    os.makedirs(os.path.join(WORK, "out"), exist_ok=True)
+    n = int(time.time()) % 100000; parts = []
+    for q, (a, b) in enumerate(bs):
+        pp = os.path.join(WORK, "out", f"{slug}-p{n}-{q}.mp4"); cut(path, ai, a, b, pp); parts.append(pp)
+    final = os.path.join(WORK, "out", f"tg-{slug}-p{n}.mp4"); concat(parts, final)
+    for pp in parts: os.remove(pp)
+    lines = []
+    for (i, j), (a, b) in zip(ids, bs):
+        ws = [w for s2 in segs[i:j + 1] for w in s2["words"]]
+        lines.append({"t": " ".join(s2["t"] for s2 in segs[i:j + 1]), "start": a, "end": b,
+                      "words": [{"w": w["w"].strip(), "s": round(w["s"] - a, 3), "e": round(w["e"] - a, 3)} for w in ws]})
+    hook = str(p.get("hook") or p.get("top") or "").strip()
+    item = {"file": os.path.basename(final), "title": t["title"], "type": t["type"], "season": t.get("season"), "episode": ep,
+            "hook": hook[:90], "from_plan": bool(hook), "plan_id": p["_id"], "song": p.get("song"), "lines": lines,
+            "seconds": round(total, 2), "audio_track": ai, "status": "ready", "made": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    json.dump([item], open(os.path.join(WORK, "out", f"tg-{slug}-p{n}.json"), "w"), indent=1)
+    prev = state["done"].get(k) or {}
+    state["done"][k] = {"made": prev.get("made", 0) + 1, "visits": prev.get("visits", 0) + 1, "ts": time.time(),
+                        "at": time.strftime("%Y-%m-%d"), "ranges": prev.get("ranges", []) + [list(r) for r in bs]}
+    state["line_bank"] = sorted(set(state["line_bank"]) | {lkey(l["text"]) for l in p["lines"]})[-5000:]
+    json.dump(state, open(STATE, "w"), indent=1); log("X:plan"); return "done"
+
+def plans_first(state):
+    """Returns True if at least one Drive plan was made into a clip this run (then no automatic pick)."""
+    import plan_mode as PM, drive_plans as DP
+    made = 0
+    for p in DP.pending(PM.validate):
+        if made >= int(os.environ.get("PLANS_PER_RUN", "3")): break
+        try: r = run_plan(state, p)
+        except Exception as e: note(plan_err=str(e)[:200]); r = "fail"
+        if r != "wait": DP.mark(p["_id"], r)
+        made += r == "done"
+        for f in glob.glob(os.path.join(WORK, "src*")): os.remove(f)
+    return made > 0
+
 # ---------------- main ----------------
 def main():
     state = jload(STATE, {})
     try: asyncio.run(ledger_restore(state))
     except Exception as e: note(ledger_restore=str(e)[:200]); log("L:rx")
     state.setdefault("done", {}); state.setdefault("fail", {}); state.setdefault("line_bank", [])
+    if os.environ.get("NO_PLANS") != "1" and plans_first(state): return 0
     t, ep, k = pick_title(state)
     if not t: log("E:notitles"); return 0
     slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t.get('season') or 1)}e{int(ep):02d}" if ep is not None else "")
