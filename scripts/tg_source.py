@@ -89,7 +89,7 @@ async def own_channel(c, name, about):
     log("V:created"); return r.chats[0]
 
 async def ledger_restore(state):
-    """If the repo copy is missing/older, pull the newest ledger file from the Skywalker_Data channel."""
+    """If the repo copy is missing/older, pull the newest ledger file from this channel's Data channel."""
     c = await tg(); ch = await own_channel(c, DATA_NAME, "private")
     async for m in c.iter_messages(ch, limit=20):
         if m.document and (m.file.name or "").startswith("tg_source_state"):

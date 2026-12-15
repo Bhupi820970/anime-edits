@@ -1,4 +1,4 @@
-"""Tiny helpers for the Skywalker Telegram source. Public repo: logs stay coded, no titles/bot names."""
+"""Tiny helpers for the channel Telegram source. Public repo: logs stay coded, no titles/bot names."""
 import os, re, random, asyncio, unicodedata
 NOTES = []
 def log(code): print(code, flush=True)

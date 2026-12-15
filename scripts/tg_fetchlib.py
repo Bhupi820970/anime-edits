@@ -1,4 +1,4 @@
-"""Filter-bot/vault fetch helpers (copied from tg-edit-factory userbot/fetch.py, main() removed). Skywalker uses its OWN vault channel."""
+"""Filter-bot/vault fetch helpers (copied from tg-edit-factory userbot/fetch.py, main() removed). channel uses its OWN vault channel."""
 import os, sys, re, json, time, random, asyncio, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tg_common import log, note, norm, nap, flood

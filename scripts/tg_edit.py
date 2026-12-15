@@ -1,4 +1,4 @@
-"""Render one Skywalker Short from a tg-dialogue exchange.
+"""Render one channel Short from a tg-dialogue exchange.
 Style: punchline cold-open (first ~1.6 s), then the full exchange; savage hook line on top; big word-by-word
 highlighted captions; song soft under dialogue that rises right after the punchline; clean loop cut at the end.
 Usage: python scripts/tg_edit.py <manifest.json> <index> <clip.mp4> <song.mp3> <out.mp4>"""
