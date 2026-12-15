@@ -1,5 +1,5 @@
 {
- "rev": 3,
+ "rev": 4,
  "done": {
   "death note|s1e1": {
    "made": 1,
@@ -15,28 +15,34 @@
   }
  },
  "fail": {
-  "solo leveling|s1e1": 1
+  "solo leveling|s1e1": 1,
+  "attack on titan|s1e1": 1
  },
  "line_bank": [
   "7b5527781eb3"
  ],
  "tg": {
   "day": "2026-12-15",
-  "dms": 5,
+  "dms": 15,
   "joins": 0,
   "vault_index": {
    "death note|2006|S01E01": 3,
    "demon slayer kimetsu no yaiba|2019|S01E01": 4,
-   "one punch man|2015|S01E01": 5
+   "one punch man|2015|S01E01": 5,
+   "attack on titan||S01E01": 6
   },
   "vault_eng_ids": [
    3,
    4,
-   5
+   5,
+   6
   ],
   "vault_ver": 2,
   "asked": {
-   "solo leveling||S01E01": "2026-12-15"
+   "solo leveling||S01E01": "2026-12-15",
+   "firefly wedding|2026|S01E01": "2026-12-15",
+   "the fable|2024|S01E21": "2026-12-15",
+   "hell s paradise|2023|S01E07": "2026-12-15"
   }
  }
 }
