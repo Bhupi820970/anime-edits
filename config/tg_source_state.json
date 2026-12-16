@@ -1,5 +1,5 @@
 {
- "rev": 7,
+ "rev": 8,
  "done": {
   "death note|s1e1": {
    "made": 1,
@@ -55,7 +55,7 @@
  ],
  "tg": {
   "day": "2026-12-16",
-  "dms": 19,
+  "dms": 31,
   "joins": 0,
   "vault_index": {
    "death note|2006|S01E01": 3,
