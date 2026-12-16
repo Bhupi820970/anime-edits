@@ -347,6 +347,20 @@ def _parse_srt(fp):
         if t: out.append({"s": a, "e": b, "t": t})
     return out
 
+def _match_lines(segs, lines, thr=0.6):
+    """Find plan lines in order; a line the plan wrote differently from the movie is skipped, not fatal.
+    Returns (kept_lines, ids, worst_score) or (None, None, best_missing_score) when too few lines are real."""
+    import plan_mode as PM
+    kept, ids, after, miss = [], [], -1, []
+    for l in lines:
+        i, j, sc = PM.find(segs, l["text"], after)
+        if i is None or sc < thr: miss.append(sc or 0); continue
+        kept.append(l); ids.append((i, j)); after = segs[j]["e"]
+    need = 1 if len(lines) == 1 else max(2, -(-len(lines) * 6 // 10))
+    if len(kept) < need: return None, None, max(miss or [0])
+    if miss: log(f"P:skip{len(miss)}")
+    return kept, ids, 1.0
+
 def sub_windows(path, info, p, pad=25):
     """Find WHERE each plan line is from the file's own English subtitle track (instant, no API).
     Returns small windows around the lines; exact caption timing still comes from the real audio
@@ -363,12 +377,9 @@ def sub_windows(path, info, p, pad=25):
         except Exception: continue
         cues = _parse_srt(fp)
         if len(cues) < 20: continue
-        wins, after = [], -1
-        for l in p["lines"]:
-            i, j, sc = PM.find(cues, l["text"], after)
-            if i is None or sc < 0.6: wins = None; break
-            wins.append([max(0.0, cues[i]["s"] - pad), cues[j]["e"] + pad]); after = cues[j]["e"] - 1
-        if not wins: continue
+        kept, ids, _ = _match_lines(cues, p["lines"])
+        if not kept: continue
+        wins = [[max(0.0, cues[i]["s"] - pad), cues[j]["e"] + pad] for i, j in ids]
         wins.sort(); merged = [wins[0]]
         for a, b in wins[1:]:
             if a <= merged[-1][1]: merged[-1][1] = max(merged[-1][1], b)
@@ -397,23 +408,19 @@ def run_plan(state, p):
     if ai is None: log("E:noenglish"); return "fail"
     wins = sub_windows(path, info, p) or PM.windows(p, dur)   # subtitle first (fast), plan time hint second
     segs = transcribe_windows(path, ai, wins if wins else [[0, dur]]); log(f"T:{len(segs)}")
-    ids, after = [], -1
-    for l in p["lines"]:
-        i, j, sc = PM.find(segs, l["text"], after)
-        if i is None or sc < 0.6:
-            if wins:                                        # time hint wrong -> search whole file once
-                segs = transcribe_windows(path, ai, [[0, dur]]); wins = None; return _retry_full(state, p, t, ep, k, slug, path, ai, segs)
-            log(f"P:nofind{int(sc*100)}"); return "fail"
-        ids.append((i, j)); after = segs[j]["e"]
+    kept, ids, sc = _match_lines(segs, p["lines"])
+    if not kept:
+        if wins:                                            # time hint wrong -> search whole file once
+            segs = transcribe_windows(path, ai, [[0, dur]]); return _retry_full(state, p, t, ep, k, slug, path, ai, segs)
+        log(f"P:nofind{int(sc*100)}"); return "fail"
+    p["lines"] = kept
     return _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids)
 
 def _retry_full(state, p, t, ep, k, slug, path, ai, segs):
     import plan_mode as PM
-    ids, after = [], -1
-    for l in p["lines"]:
-        i, j, sc = PM.find(segs, l["text"], after)
-        if i is None or sc < 0.6: log(f"P:nofind{int(sc*100)}"); return "fail"
-        ids.append((i, j)); after = segs[j]["e"]
+    kept, ids, sc = _match_lines(segs, p["lines"])
+    if not kept: log(f"P:nofind{int(sc*100)}"); return "fail"
+    p["lines"] = kept
     return _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids)
 
 def _cut_plan(state, p, t, ep, k, slug, path, ai, segs, ids):
