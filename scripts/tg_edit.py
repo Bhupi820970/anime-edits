@@ -175,8 +175,8 @@ def main_pov(item, clip, song, out):
     if pov: v += f";[vert]drawbox=x=0:y={box[0] - 190}:w=iw:h=190:color=white:t=fill[vert2]"
     else: v += ";[vert]null[vert2]"
     v += f";[vert2]tpad=stop_mode=clone:stop_duration={tail},subtitles='{ass}':fontsdir='{FONT_DIR}',format=yuv420p[vout]"
-    vol = float(ed.get("song_volume") or 0.13)
-    v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,volume='if(lt(t,{d - 0.05}),{vol},0.85)':eval=frame,"
+    vol = max(0.2, float(ed.get("song_volume") or 0.2))   # song clearly heard from the first second
+    v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,volume='if(lt(t,1.0),0.5-0.3*t,if(lt(t,{d - 0.05}),{vol},0.85))':eval=frame,"
           f"afade=t=out:st={total - 0.35}:d=0.35[mus];[0:a]apad=pad_dur={tail},loudnorm=I=-14:TP=-1.5[dl];"
           "[dl][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
     ss = str(ed.get("song_start") or qa.drop(song, total, d))   # drop hits when the song swells after the last line
@@ -224,7 +224,7 @@ def main(man, idx, clip, song, out):
     v += f";[cat]tpad=stop_mode=clone:stop_duration={tail},subtitles='{ass}':fontsdir='{FONT_DIR}',format=yuv420p[vout]"
     # music: soft (-20 dB) under dialogue, rises to full right after the punchline, short fade at the very end
     v += (f";[1:a]atrim=0:{total + 0.5},asetpts=PTS-STARTPTS,"
-          f"volume='if(lt(t,{main_d - 0.05}),0.11,0.85)':eval=frame,afade=t=out:st={total - 0.35}:d=0.35[mus]"
+          f"volume='if(lt(t,1.0),0.5-0.3*t,if(lt(t,{main_d - 0.05}),0.2,0.85))':eval=frame,afade=t=out:st={total - 0.35}:d=0.35[mus]"
           f";[dlg]apad=pad_dur={tail},loudnorm=I=-14:TP=-1.5[dl];[dl][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]")
     ss = str(qa.drop(song, total, main_d))   # song drop right after the punchline
     sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
