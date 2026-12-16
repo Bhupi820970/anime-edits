@@ -139,7 +139,8 @@ async def fetch_file(t, ep, state):
     if not mid: await c.disconnect(); return None
     m = await c.get_messages(vault, ids=mid)
     path = os.path.join(WORK, "src" + os.path.splitext(F.vinfo(m)["name"] or "x.mkv")[1][:5])
-    log("D:start"); await m.download_media(file=path); log("D:ok")
+    log("D:start"); t0 = time.time()
+    import fastdl; await fastdl.fast_download(c, m, path); log(f"D:ok{int(time.time() - t0)}s")
     await c.disconnect(); return path
 
 # ---------------- media checks ----------------
@@ -356,7 +357,7 @@ def _match_lines(segs, lines, thr=0.6):
         i, j, sc = PM.find(segs, l["text"], after)
         if i is None or sc < thr: miss.append(sc or 0); continue
         kept.append(l); ids.append((i, j)); after = segs[j]["e"]
-    need = 1 if len(lines) == 1 else max(2, -(-len(lines) * 6 // 10))
+    need = 1 if len(lines) == 1 else max(2, -(-len(lines) * 5 // 10))
     if len(kept) < need: return None, None, max(miss or [0])
     if miss: log(f"P:skip{len(miss)}")
     return kept, ids, 1.0
@@ -387,6 +388,27 @@ def sub_windows(path, info, p, pad=25):
         log(f"S:sub{len(merged)}"); return merged
     log("S:nosubmatch"); return None
 
+def sub_segs(path, info):
+    """English subtitle cues as caption segments (words spread evenly over each cue)."""
+    tc = ("subrip", "ass", "ssa", "mov_text", "webvtt", "text")
+    subs = [x for x in info["streams"] if x.get("codec_type") == "subtitle" and x.get("codec_name") in tc]
+    def tg(x): return json.dumps(x.get("tags") or {}).lower()
+    subs = [x for x in subs if re.search(r"\b(eng|en|english)\b", tg(x)) or not (x.get("tags") or {}).get("language")]
+    subs.sort(key=lambda x: (1 if "forced" in tg(x) or "sign" in tg(x) else 0))
+    for st in subs[:3]:
+        fp = os.path.join(WORK, "subs.srt")
+        try: sh(["ffmpeg", "-y", "-v", "error", "-i", path, "-map", f"0:{st['index']}", "-f", "srt", fp])
+        except Exception: continue
+        cues = _parse_srt(fp)
+        if len(cues) < 30: continue
+        out = []
+        for c2 in cues:
+            ws = c2["t"].split(); d = max(0.2, c2["e"] - c2["s"]) / max(1, len(ws))
+            out.append({"i": len(out), "s": c2["s"], "e": c2["e"], "t": c2["t"], "conf": 1.0,
+                        "words": [{"w": w, "s": c2["s"] + q * d, "e": c2["s"] + (q + 1) * d} for q, w in enumerate(ws)]})
+        return out
+    return None
+
 def run_plan(state, p):
     os.environ["PLAN_RUN"] = "1"                            # a plan is an explicit ask: no 3-day bot cooldown
     import plan_mode as PM
@@ -405,7 +427,14 @@ def run_plan(state, p):
     if p.get("style") == "music_story": return _cut_story(state, p, t, ep, k, slug, path, dur)
     order, auds = english_track(info)
     ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
-    if ai is None: log("E:noenglish"); return "fail"
+    if ai is None:                                          # Japanese audio: timing from the file's English subtitles
+        cues = sub_segs(path, info)
+        if not cues: log("E:noenglish"); return "fail"
+        log(f"A:sub{len(cues)}"); ai = 0
+        kept, ids, sc = _match_lines(cues, p["lines"])
+        if not kept: log(f"P:nofind{int(sc*100)}"); return "fail"
+        p["lines"] = kept
+        return _cut_plan(state, p, t, ep, k, slug, path, ai, cues, ids)
     wins = sub_windows(path, info, p) or PM.windows(p, dur)   # subtitle first (fast), plan time hint second
     segs = transcribe_windows(path, ai, wins if wins else [[0, dur]]); log(f"T:{len(segs)}")
     kept, ids, sc = _match_lines(segs, p["lines"])

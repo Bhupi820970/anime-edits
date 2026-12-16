@@ -68,9 +68,8 @@ def query_variants(plan, ep):
     cand = []
     if ep is not None:
         s_num = int(plan.get("season") or 1); e_num = int(ep)
-        if NEED_ENG:                                # anime: ask for English-dub / dual-audio files first
-            cand.append(f"{base_ct} {tag} dual"); cand.append(f"{base_ct} {tag} dub")
         cand.append(f"{base_ct} {tag} 1080p")      # bot searches filenames: ask for 1080p directly
+        if NEED_ENG: cand.append(f"{base_ct} {tag} dual")   # dual-audio preferred when the bot has it
         cand.append(f"{base_ct} {tag}")
         cand.append(f"{base_ct} S{s_num}E{e_num:02d}")
         for sq in (plan.get("search_queries") or []):
@@ -229,8 +228,9 @@ async def ask_bot(c, bot, q, plan, ep, state, loose):
         if BAD.search(line): rej.append(("bad", qt, BAD.search(line).group(0).lower())); continue
         if _is_hindi_only(line): rej.append(("hin", qt)); continue
         if not matches(plan, line, ep, loose): rej.append(("nomatch", qt)); continue
-        if NEED_ENG and ep is not None and not ENG_TAG.search(line): rej.append(("noeng", qt)); continue
         k, sz = rank(line, plan.get("year"))
+        if NEED_ENG and ep is not None and ENG_TAG.search(line): k = (1,) + tuple(k if isinstance(k, tuple) else (k,))   # dual/dub first
+        elif NEED_ENG and ep is not None: k = (0,) + tuple(k if isinstance(k, tuple) else (k,))
         if sz and not (min_sz <= sz <= MAX): rej.append(("size", qt, round(sz / 1024 ** 3, 1))); continue
         if QRE.search(line): cands.append((k, line, action, reply))
         else: fallback.append((k, line, action, reply))   # bot truncates filenames at ~55 chars so '1080p' can be cut off
