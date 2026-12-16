@@ -276,6 +276,9 @@ async def _lang_check(c, msg):
     subs = [tag(s) for s in ss if s.get("codec_type") == "subtitle"]
     if any(LANG_EN.search(t) for t in auds + subs): return "eng"
     if auds and all(LANG_NON_EN.search(t) for t in auds): return "no"
+    nm = ((getattr(getattr(msg, "file", None), "name", "") or "") + " " + (msg.message or "")).replace(".", " ").replace("_", " ")
+    if re.search(r"\b(hindi|hin|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|urdu)\b", nm, re.I) and not re.search(r"\b(eng|english|multi|dual)\b", nm, re.I):
+        return "no"                              # Hindi/other-language-only release: blocked for good
     return "unk"
 
 async def from_bot(c, vault, plan, ep, state):
