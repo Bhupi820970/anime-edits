@@ -31,15 +31,6 @@ jobs:
           TG_SESSION: ${{ secrets.TG_SESSION }}
           PRIMARY_FILTER_BOT: ${{ secrets.PRIMARY_FILTER_BOT }}
           FILTER_BOT: ${{ secrets.FILTER_BOT }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
-          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
-          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
-          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 }}
-          GEMINI_API_KEY_6: ${{ secrets.GEMINI_API_KEY_6 }}
-          GEMINI_API_KEY_7: ${{ secrets.GEMINI_API_KEY_7 }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GROQ_API_KEY_2: ${{ secrets.GROQ_API_KEY_2 }}
           ONLY_TITLE: ${{ inputs.title }}
         run: |
           echo "::add-mask::$PRIMARY_FILTER_BOT"; echo "::add-mask::$FILTER_BOT"

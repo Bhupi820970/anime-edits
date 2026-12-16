@@ -170,7 +170,7 @@ def model():
 
 # ---------------- Groq Whisper (fast, cloud) with local fallback ----------------
 def _groq_keys():
-    return [os.environ[k] for k in ("GROQ_API_KEY", "GROQ_API_KEY_2") if os.environ.get(k)]
+    return []          # no API in this repo: local Whisper only
 
 _GROQ_DEAD = set()
 def groq_transcribe(path, lang=None):
@@ -528,7 +528,8 @@ def main():
     try: asyncio.run(ledger_restore(state))
     except Exception as e: note(ledger_restore=str(e)[:200]); log("L:rx")
     state.setdefault("done", {}); state.setdefault("fail", {}); state.setdefault("line_bank", [])
-    if os.environ.get("NO_PLANS") != "1" and plans_first(state): return 0
+    if plans_first(state): return 0
+    log("E:noplan"); return 0          # plan files only (Gemini/Grok app). No automatic picks, no API.
     t, ep, k = pick_title(state)
     if not t: log("E:notitles"); return 0
     slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t.get('season') or 1)}e{int(ep):02d}" if ep is not None else "")
