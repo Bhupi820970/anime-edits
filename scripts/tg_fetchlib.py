@@ -248,6 +248,36 @@ async def ask_bot(c, bot, q, plan, ep, state, loose):
     if not pool: log("B:c0"); return None
     return pool[:6]
 
+
+LANG_NON_EN = re.compile(r"\b(hin|hindi|tam|tamil|tel|telugu|mal|kan|ben|urd|mar|guj|pan|jpn|ja|japanese|kor|ko|spa|es|fre|fra|fr|ger|deu|de|ita|it|rus|ru|chi|zho|zh|por|pt|ara|tha|ind|vie|tur|pol)\b", re.I)
+LANG_EN = re.compile(r"\b(eng|en|english)\b", re.I)
+
+async def _lang_check(c, msg):
+    """Userbot-side language check right when the bot sends a file: reads only the first few MB
+    (MKV/MP4 headers hold the track list), never the whole file.
+    'eng' = English audio or English subtitles inside; 'no' = every track tagged with another language; 'unk' = untagged."""
+    import subprocess, json as _j
+    tmp = "lang_head.bin"
+    try:
+        with open(tmp, "wb") as fh:
+            n = 0
+            async for ch in c.iter_download(msg.media, request_size=512 * 1024):
+                fh.write(ch); n += len(ch)
+                if n >= 8 * 1024 * 1024: break
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", tmp], capture_output=True, text=True, timeout=60).stdout
+        ss = _j.loads(out or "{}").get("streams") or []
+    except Exception:
+        ss = []
+    finally:
+        try: os.remove(tmp)
+        except OSError: pass
+    def tag(s): return ((s.get("tags") or {}).get("language", "") + " " + (s.get("tags") or {}).get("title", "")).lower()
+    auds = [tag(s) for s in ss if s.get("codec_type") == "audio"]
+    subs = [tag(s) for s in ss if s.get("codec_type") == "subtitle"]
+    if any(LANG_EN.search(t) for t in auds + subs): return "eng"
+    if auds and all(LANG_NON_EN.search(t) for t in auds): return "no"
+    return "unk"
+
 async def from_bot(c, vault, plan, ep, state):
     # Strictly use Kakashi (PRIMARY_BOT) when configured; never fall back to old Hindi bot
     src_bots = PRIMARY_BOT if PRIMARY_BOT.strip() else BOT
@@ -312,6 +342,9 @@ async def _from_one_bot(c, vault, plan, ep, state, bname):
         if got is None: log("B:nofile"); continue
         vi = vinfo(got)
         if _is_1080_ok(vi):
+            lc = await _lang_check(c, got); log(f"B:lang:{lc}")
+            if lc == "no":                       # no English audio and no English subtitles: try the next file, never store it
+                note(stage="fetch", rejected_noeng=vi.get("name")); continue
             msg = got; break
         log("B:lowres"); note(stage="fetch", rejected_lowres={"w": vi.get("w"), "h": vi.get("h")})
     if msg is None: return None
