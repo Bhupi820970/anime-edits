@@ -153,7 +153,12 @@ def main_story(item, clip, song, out):
     else:
         v += ";[vert]format=yuv420p[vout]"
     v += f";[1:a]atrim=0:{total},asetpts=PTS-STARTPTS,afade=t=in:d=0.2,afade=t=out:st={total - 0.6}:d=0.6,loudnorm=I=-14:TP=-1.5[aout]"
-    ss = str(ed.get("song_start") or qa.drop(song, total, qa.peak(clip)))   # song drop lands on the strongest scene
+    ss = ed.get("song_start")
+    if ss in (None, "") and ed.get("ref_audio"):            # exact copy: same part of the song as the reference
+        try:
+            import refmatch as RM; ss, corr = RM.song_offset(song, ed["ref_audio"]); print(f"song_offset {ss} corr {corr}")
+        except Exception as e: print("song_offset err", e); ss = None
+    ss = str(ss if ss not in (None, "") else qa.drop(song, total, qa.peak(clip)))   # else drop lands on the strongest scene
     sh(["ffmpeg", "-y", "-v", "error", "-i", clip, "-ss", ss, "-i", song, "-filter_complex", v, "-map", "[vout]", "-map", "[aout]",
         "-t", f"{total:.3f}", "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart", out])

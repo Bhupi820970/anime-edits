@@ -121,7 +121,7 @@ async def ledger_backup():
     await flood(lambda: c.send_file(ch, STATE, caption="ledger " + time.strftime("%Y-%m-%d %H:%M"), force_document=True))
     log("L:backup"); await c.disconnect()
 
-async def fetch_file(t, ep, state):
+async def fetch_file(t, ep, state, name="src"):
     plan = {"title": t["title"], "year": t.get("year"), "season": t.get("season") or 1,
             "content_type": "movie" if t.get("type") == "movie" else "series", "search_queries": t.get("search_queries") or []}
     c = await tg(); vault = await own_channel(c, VAULT_NAME, "private")
@@ -138,7 +138,7 @@ async def fetch_file(t, ep, state):
     st.pop("_hit_cap", None)
     if not mid: await c.disconnect(); return None
     m = await c.get_messages(vault, ids=mid)
-    path = os.path.join(WORK, "src" + os.path.splitext(F.vinfo(m)["name"] or "x.mkv")[1][:5])
+    path = os.path.join(WORK, name + os.path.splitext(F.vinfo(m)["name"] or "x.mkv")[1][:5])
     log("D:start"); t0 = time.time()
     import fastdl; await fastdl.fast_download(c, m, path); log(f"D:ok{int(time.time() - t0)}s")
     await c.disconnect(); return path
@@ -414,7 +414,7 @@ def run_plan(state, p):
     import plan_mode as PM
     t, ep = PM.as_title(p); k = key_of(t, ep)
     d = state["done"].get(k)
-    if d and time.time() - d.get("ts", 0) < REVISIT_DAYS * 86400:
+    if d and time.time() - d.get("ts", 0) < REVISIT_DAYS * 86400 and not p.get("redo"):   # redo = remake of a rejected demo
         log("P:wait"); return "wait"                       # same title used < 8 days ago: plan waits, not lost
     bank = set(state["line_bank"])
     if any(lkey(l["text"]) in bank for l in (p.get("lines") or [])): log("P:dupline"); return "bad"
@@ -424,6 +424,7 @@ def run_plan(state, p):
         if state.get("tg", {}).get("dms", 0) >= DM_PER_DAY: log("P:cap"); return "wait"   # daily bot cap: not the plan's fault
         log("E:nomedia"); return "fail"
     info = probe(path); dur = float(info["format"].get("duration") or 0)
+    if p.get("ref_shots"): return _cut_ref(state, p, t, ep, k, slug, path, dur)
     if p.get("style") == "music_story": return _cut_story(state, p, t, ep, k, slug, path, dur)
     order, auds = english_track(info)
     ai = next((i for i in (order or []) if is_english(path, i, dur)), None)
@@ -494,15 +495,91 @@ def _motion(path, a, b):
     n = min(len(br), len(df) + 1)
     return [(a + i / 6, br[i], df[i - 1] if i else 0.0) for i in range(n)]
 
+def _fill(path, dur, c, ln, used):
+    """Best bright, cut-free window of length ln within +-12 s of c that does not touch used ranges (never fails)."""
+    fr = _motion(path, max(0, c - 12), min(dur, c + 12)); w = max(2, int(ln * 6)); best = None
+    for q in range(0, max(1, len(fr) - w), 2):
+        win = fr[q:q + w]
+        if not win: continue
+        st = win[0][0]; pen = 0
+        if min(x[1] for x in win) < 22: pen += 50
+        if any(x[2] > 28 for x in win[1:]): pen += 30
+        if any(st < e and st + ln > s0 for s0, e in used): pen += 100
+        sc = sum(x[2] for x in win) / len(win) - pen - abs(st - c) * 0.3
+        if best is None or sc > best[0]: best = (sc, st)
+    return best[1] if best else max(0.0, min(c, dur - ln))
+
+def _cut_ref(state, p, t, ep, k, slug, path, dur):
+    """Exact copy of a reference edit. Every ref shot in the plan says where it comes from (season/episode/at) and
+    carries its frame fingerprint; the userbot downloads each episode, refmatch finds the exact second, the shot is cut
+    with the reference's own length, in the reference's order. A shot that cannot be matched is taken from its plan
+    time (or nearest similar moment) in the same episode, so the run always finishes."""
+    import refmatch as RM, plan_mode as PM
+    shots = p["ref_shots"]
+    def ek(sh): return (int(sh.get("season") or t.get("season") or 1), sh.get("episode", ep))
+    srcs = {ek({}): (path, dur)}
+    for sh in shots:
+        key = ek(sh)
+        if key in srcs: continue
+        t2 = dict(t, season=key[0]); fp = None
+        try: fp = asyncio.run(fetch_file(t2, key[1], state, name=f"src_{key[0]}_{key[1]}"))
+        except Exception as e: note(ref_dl=str(e)[:160])
+        json.dump(state, open(STATE, "w"), indent=1)
+        if fp: srcs[key] = (fp, float(probe(fp)["format"].get("duration") or 0)); log(f"D:ref{key}")
+        else: log(f"E:refdl{key}")
+    found = {}
+    for key, (fp, d) in srcs.items():                      # every downloaded episode is searched for every shot
+        for i, (st, sc) in enumerate(RM.locate(fp, shots)):
+            if st is not None and sc > found.get(i, (None, None, -1))[2]: found[i] = (key, st, sc)
+    log(f"R:{len(found)}/{len(shots)}"); note(ref_found=f"{len(found)}/{len(shots)}")
+    picks, used = [], {}
+    for i, sh in enumerate(shots):
+        ln = float(sh["dur"])
+        if i in found: key, st, _ = found[i]
+        else:
+            key = ek(sh) if ek(sh) in srcs else ek({})
+            fp, d = srcs[key]; at = PM._ts(sh.get("at"))
+            if at is None:                                 # between the matched neighbours of the same episode
+                nb = [found[j][1] for j in range(len(shots)) if j in found and found[j][0] == key]
+                at = min(nb, key=lambda x: abs(x - (nb[0] if nb else d / 2))) if nb else d / 2
+                prv = next((found[j][1] for j in range(i - 1, -1, -1) if j in found and found[j][0] == key), None)
+                nxt = next((found[j][1] for j in range(i + 1, len(shots)) if j in found and found[j][0] == key), None)
+                if prv is not None or nxt is not None: at = ((prv if prv is not None else nxt) + (nxt if nxt is not None else prv)) / 2
+            st = _fill(fp, d, at, ln, used.get(key, []))
+        fp, d = srcs[key]; st = min(st, max(0.0, d - ln))
+        picks.append((fp, st, ln)); used.setdefault(key, []).append((st, st + ln))
+    os.makedirs(os.path.join(WORK, "out"), exist_ok=True)
+    n = int(time.time()) % 100000; parts = []
+    for q, (fp, a, ln) in enumerate(picks):
+        pp = os.path.join(WORK, "out", f"{slug}-r{n}-{q}.mp4")
+        sh(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-i", fp, "-t", f"{ln:.3f}", "-map", "0:v:0", "-an",
+            "-vf", "scale=-2:1080:flags=lanczos,fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", pp])
+        parts.append(pp)
+    final = os.path.join(WORK, "out", f"tg-{slug}-r{n}.mp4"); concat(parts, final)
+    for pp in parts: os.remove(pp)
+    ed = dict(p.get("edit") or {}); ed.setdefault("song_start", p.get("song_start"))
+    if p.get("ref_audio"): ed["ref_audio"] = p["ref_audio"]
+    total = sum(ln for _, _, ln in picks); hook = str(p.get("hook") or "").strip()
+    item = {"file": os.path.basename(final), "title": t["title"], "type": t["type"], "season": t.get("season"), "episode": ep,
+            "hook": hook[:90], "from_plan": bool(hook), "plan_id": p["_id"], "song": p.get("song"), "lines": [],
+            "style": "music_story", "edit": ed, "shots": len(picks), "seconds": round(total, 2), "status": "ready",
+            "ref_copy": True, "made": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    json.dump([item], open(os.path.join(WORK, "out", f"tg-{slug}-r{n}.json"), "w"), indent=1)
+    prev = state["done"].get(k) or {}
+    state["done"][k] = {"made": prev.get("made", 0) + 1, "visits": prev.get("visits", 0) + 1, "ts": time.time(),
+                        "at": time.strftime("%Y-%m-%d"), "ranges": prev.get("ranges", []) + [[a, a + ln] for _, a, ln in picks]}
+    json.dump(state, open(STATE, "w"), indent=1); log(f"X:ref{len(picks)}"); return "done"
+
 def _cut_story(state, p, t, ep, k, slug, path, dur):
     """music_story (ref: Firefly Wedding edit): no dialogue, hard cuts on the beat, story order = plan moments order.
     Around each moment pick the most alive, not-dark shots (no shot reused), each cut_sec long."""
     import plan_mode as PM
     ed = p.get("edit") or {}
     cs = float(ed.get("cut_sec") or 1.3); target = float(ed.get("duration") or 45)
-    ms = [PM._ts(m["approx_time"]) for m in p["moments"]]; ms = [m for m in ms if m is not None and m < dur]
+    ms = [PM._ts(m.get("approx_time")) for m in (p.get("moments") or [])]; ms = [m for m in ms if m is not None and m < dur]
     if len(ms) < 2: log("E:moments"); return "fail"
-    per = max(1, round(target / cs / len(ms))); picks = []
+    picks = []
+    per = max(1, round(target / cs / len(ms)))
     for c in ms:
         fr = _motion(path, max(0, c - 20), min(dur, c + 20))
         cand = []

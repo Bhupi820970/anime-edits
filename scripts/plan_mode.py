@@ -17,7 +17,10 @@ def validate(p):
     if not str(p.get("title", "")).strip(): return "title"
     if p.get("style") == "music_story":                    # no dialogue: shots picked around these moments, cut on the beat
         ms = p.get("moments")
-        if not isinstance(ms, list) or not (2 <= len(ms) <= 14) or any(_ts((m or {}).get("approx_time")) is None for m in ms): return "moments"
+        rs = p.get("ref_shots")
+        if isinstance(rs, list) and 3 <= len(rs) <= 80 and all(isinstance(x, dict) and float(x.get("dur") or 0) > 0 and x.get("tpl") for x in rs):
+            pass                                            # exact reference copy: shots found by frame matching
+        elif not isinstance(ms, list) or not (2 <= len(ms) <= 14) or any(_ts((m or {}).get("approx_time")) is None for m in ms): return "moments"
         if p.get("type") == "series" and p.get("episode") in (None, ""): return "ep"
         return ""
     ls = p.get("lines")
