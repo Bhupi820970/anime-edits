@@ -1,5 +1,5 @@
 {
- "rev": 8,
+ "rev": 9,
  "done": {
   "death note|s1e1": {
    "made": 1,
@@ -55,7 +55,7 @@
  ],
  "tg": {
   "day": "2026-12-16",
-  "dms": 31,
+  "dms": 43,
   "joins": 0,
   "vault_index": {
    "death note|2006|S01E01": 3,
@@ -79,6 +79,8 @@
    "firefly wedding|2026|S01E01": "2026-12-16",
    "the fable|2024|S01E21": "2026-12-16",
    "hell s paradise|2023|S01E07": "2026-12-16"
-  }
+  },
+  "last_mid": 4,
+  "last_key": "demon slayer kimetsu no yaiba|2019|S01E01"
  }
 }
