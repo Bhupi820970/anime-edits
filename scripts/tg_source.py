@@ -137,6 +137,7 @@ async def fetch_file(t, ep, state, name="src"):
             st["vault_index"][k] = mid; st["vault_eng_ids"] = sorted(set(st["vault_eng_ids"]) | {mid})[-1000:]
     st.pop("_hit_cap", None)
     if not mid: await c.disconnect(); return None
+    st["last_mid"] = mid; st["last_key"] = k
     m = await c.get_messages(vault, ids=mid)
     path = os.path.join(WORK, name + os.path.splitext(F.vinfo(m)["name"] or "x.mkv")[1][:5])
     log("D:start"); t0 = time.time()
@@ -409,6 +410,24 @@ def sub_segs(path, info):
         return out
     return None
 
+def _lang_ok(path):
+    """English audio (or, for anime, English subtitles) present in this file?"""
+    info = probe(path); dur = float(info["format"].get("duration") or 0)
+    order, auds = english_track(info)
+    if any(is_english(path, i, dur) for i in (order or [])): return True
+    return bool(sub_segs(path, info))
+
+def _refetch_noeng(t, ep, state, path):
+    st = state.setdefault("tg", {}); mid = st.get("last_mid")
+    if mid:
+        st["vault_noeng"] = sorted(set(st.get("vault_noeng") or []) | {mid})[-500:]
+        st.get("vault_index", {}).pop(st.get("last_key"), None)
+    log("V:noeng")
+    try: os.remove(path)
+    except OSError: pass
+    p2 = asyncio.run(fetch_file(t, ep, state)); json.dump(state, open(STATE, "w"), indent=1)
+    return p2 if p2 and _lang_ok(p2) else None
+
 def run_plan(state, p):
     os.environ["PLAN_RUN"] = "1"                            # a plan is an explicit ask: no 3-day bot cooldown
     import plan_mode as PM
@@ -420,6 +439,8 @@ def run_plan(state, p):
     if any(lkey(l["text"]) in bank for l in (p.get("lines") or [])): log("P:dupline"); return "bad"
     slug = re.sub(r"[^a-z0-9]+", "", t["title"].lower())[:24] + (f"s{int(t['season'])}e{int(ep):02d}" if ep is not None else "")
     path = asyncio.run(fetch_file(t, ep, state)); json.dump(state, open(STATE, "w"), indent=1)
+    if path and not (p.get("ref_shots") or p.get("style") == "music_story") and not _lang_ok(path):
+        path = _refetch_noeng(t, ep, state, path)          # vault copy has no English audio/subs: only then ask the bot
     if not path:
         if state.get("tg", {}).get("dms", 0) >= DM_PER_DAY: log("P:cap"); return "wait"   # daily bot cap: not the plan's fault
         log("E:nomedia"); return "fail"

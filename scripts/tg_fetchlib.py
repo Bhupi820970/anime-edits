@@ -180,16 +180,23 @@ async def from_vault(c, vault, plan, ep, state):
         state["vault_ver"] = 2
     idx = state.setdefault("vault_index", {})
     eng_ids = set(state.get("vault_eng_ids") or [])
-    if key in idx and idx[key] in eng_ids:
+    if key in idx and idx[key] in eng_ids and idx[key] not in set(state.get("vault_noeng") or []):
         return idx[key], key
-    async for m in c.iter_messages(vault, limit=300):
+    # whole vault (not just the newest 300). A file already in the vault is ALWAYS used before asking the bot:
+    # English-tagged/verified first, then any untagged non-Hindi file (original-language releases carry no "English" tag).
+    # Only files proven to have no English audio and no English subtitles (vault_noeng) are skipped.
+    bad = set(state.get("vault_noeng") or []); second = None
+    async for m in c.iter_messages(vault, limit=None):
         i = vinfo(m)
-        if not i: continue
+        if not i or m.id in bad: continue
         lbl = i["name"] + " " + i["caption"]
         if _is_hindi_only(lbl): continue
-        if m.id not in eng_ids and not ENG_TAG.search(lbl): continue
-        if matches(plan, lbl, ep, loose=True):
+        if not matches(plan, lbl, ep, loose=True): continue
+        if m.id in eng_ids or ENG_TAG.search(lbl):
             idx[key] = m.id; return m.id, key
+        if second is None: second = m.id
+    if second is not None:
+        idx[key] = second; return second, key
     return None, key
 
 async def ask_bot(c, bot, q, plan, ep, state, loose):
