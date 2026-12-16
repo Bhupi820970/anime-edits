@@ -1,4 +1,12 @@
 {
  "note": "Pending script requests. Write answers into the channel's Google Doc as one JSON line per id.",
- "pending": {}
+ "pending": {
+  "tg-yourname-x1": {
+   "movie": "Your Name",
+   "dialogue": [
+    "I hate this town!",
+    "Please make me a handsome Tokyo boy in my next life!"
+   ]
+  }
+ }
 }
