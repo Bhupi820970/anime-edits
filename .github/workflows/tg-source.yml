@@ -50,6 +50,16 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -qm "tg-source: state"
           for i in 1 2 3 4; do git pull -q --rebase -X theirs && git push -q && break; sleep 5; done
+      - name: Encrypt artifact 8
+        id: encrypt_artifact_8
+        if: always()
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        env:
+          PRIVATE_ARTIFACT_PATHS: |
+            tgwork/notes.json
+        run: |
+          python3 "$GITHUB_WORKSPACE/.github/private-artifacts/artifacts.py" encrypt "$RUNNER_TEMP/private-artifact-8"
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: tg-notes, path: tgwork/notes.json, if-no-files-found: ignore, retention-days: 5 }
+        with: { name: tg-notes, path: "${{ runner.temp }}/private-artifact-8/data.enc", if-no-files-found: ignore, retention-days: 5 }
