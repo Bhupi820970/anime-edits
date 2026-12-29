@@ -1,7 +1,7 @@
 name: gc-verify
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
