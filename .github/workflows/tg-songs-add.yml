@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       common: { description: "also post into Common Songs (1/0)", required: false, default: "0" }
-permissions: { contents: read }
+permissions: { contents: write }
 
 jobs:
   add:
