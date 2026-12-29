@@ -21,3 +21,9 @@ jobs:
           bad=$(git ls-files -z | xargs -0 -I{} sh -c 'head -c 10 "{}" 2>/dev/null | grep -q GITCRYPT && echo "{}"' | head -5)
           [ -z "$bad" ] || { echo "still encrypted: $bad"; exit 1; }
           git ls-files '*.py' | xargs -r python3 -m py_compile && echo "TREE_OK files=$(git ls-files | wc -l)"
+      - name: Draft release access check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list -R ${{ github.repository }} --limit 5
+          mkdir -p /tmp/rt && gh release download songs-in -R ${{ github.repository }} -D /tmp/rt -p "*.mp3" --clobber && ls /tmp/rt | head -3 && echo DRAFT_READ_OK
