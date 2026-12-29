@@ -49,7 +49,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           ls tgwork/out/*.mp4 >/dev/null 2>&1 || { echo "no clips"; exit 0; }
-          gh release view tg-dialogue >/dev/null 2>&1 || gh release create tg-dialogue --title tg-dialogue --notes "clips" --prerelease
+          gh release view tg-dialogue >/dev/null 2>&1 || gh release create tg-dialogue --title tg-dialogue --notes "clips" --prerelease --draft
           gh release upload tg-dialogue tgwork/out/*.mp4 tgwork/out/*.json --clobber
       - name: Save state
         if: always()

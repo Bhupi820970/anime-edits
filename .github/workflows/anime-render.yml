@@ -48,7 +48,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           ls out/*.mp4 >/dev/null 2>&1 || { echo "nothing"; exit 0; }
-          gh release view anime-out >/dev/null 2>&1 || gh release create anime-out --title anime-out --notes "anime shorts" --prerelease
+          gh release view anime-out >/dev/null 2>&1 || gh release create anime-out --title anime-out --notes "anime shorts" --prerelease --draft
           gh release upload anime-out out/* --clobber
       - name: Save ledger
         run: |
